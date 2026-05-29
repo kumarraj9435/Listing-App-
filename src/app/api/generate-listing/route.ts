@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import OpenAI from "openai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 
 export const maxDuration = 60;
 
@@ -23,32 +23,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const openai = new OpenAI({ apiKey });
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
 
-    // Convert images to base64
-    const imageContents: OpenAI.Chat.Completions.ChatCompletionContentPart[] =
-      await Promise.all(
-        images.map(async (image) => {
-          const buffer = Buffer.from(await image.arrayBuffer());
-          const base64 = buffer.toString("base64");
-          const mimeType = image.type || "image/jpeg";
-          return {
-            type: "image_url" as const,
-            image_url: {
-              url: `data:${mimeType};base64,${base64}`,
-              detail: "high" as const,
-            },
-          };
-        })
-      );
+    // Convert images to base64 for Gemini
+    const imageParts = await Promise.all(
+      images.map(async (image) => {
+        const buffer = Buffer.from(await image.arrayBuffer());
+        const base64 = buffer.toString("base64");
+        const mimeType = image.type || "image/jpeg";
+        return {
+          inlineData: {
+            data: base64,
+            mimeType: mimeType,
+          },
+        };
+      })
+    );
 
     // Step 1: Analyze images to identify the product
-    const analysisResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
-      messages: [
-        {
-          role: "system",
-          content: `You are an expert e-commerce product analyst. Analyze the product images and identify:
+    const analysisResult = await model.generateContent([
+      {
+        text: `You are an expert e-commerce product analyst. Analyze these product images and identify:
 1. What the product is (exact product name/type)
 2. Key features visible in images
 3. Material, color, size indicators
@@ -57,31 +53,16 @@ export async function POST(request: NextRequest) {
 6. Product category
 
 Be very specific and detailed in your analysis.`,
-        },
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: "Analyze these product images in detail. Identify the product, its features, materials, colors, and any visible details that would help create a compelling e-commerce listing.",
-            },
-            ...imageContents,
-          ],
-        },
-      ],
-      max_tokens: 1500,
-    });
+      },
+      ...imageParts,
+    ]);
 
-    const productAnalysis =
-      analysisResponse.choices[0]?.message?.content || "";
+    const productAnalysis = analysisResult.response.text();
 
     // Step 2: Generate comprehensive listings for all platforms
-    const listingResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
-      messages: [
-        {
-          role: "system",
-          content: `You are an expert e-commerce listing optimizer who creates HIGH-CONVERTING product listings for Indian marketplaces. You understand SEO, keyword optimization, and buyer psychology for Amazon India, Flipkart, and Meesho.
+    const listingResult = await model.generateContent([
+      {
+        text: `You are an expert e-commerce listing optimizer who creates HIGH-CONVERTING product listings for Indian marketplaces. You understand SEO, keyword optimization, and buyer psychology for Amazon India, Flipkart, and Meesho.
 
 Your listings must:
 - Be keyword-rich and SEO optimized
@@ -95,16 +76,12 @@ Amazon India: Title max 200 chars, 5 bullet points (500 chars each), Description
 Flipkart: Title max 140 chars, Key features as bullet points, Description detailed
 Meesho: Title max 100 chars, short punchy bullet points, simple language for tier-2/3 cities
 
-IMPORTANT: Return ONLY valid JSON, no markdown code blocks or extra text.`,
-        },
-        {
-          role: "user",
-          content: `Based on this product analysis, create optimized e-commerce listings:
+Based on this product analysis, create optimized e-commerce listings:
 
 PRODUCT ANALYSIS:
 ${productAnalysis}
 
-Generate a JSON response with this EXACT structure:
+Generate a JSON response with this EXACT structure (return ONLY valid JSON, no markdown code blocks or extra text):
 {
   "productName": "identified product name",
   "productCategory": "product category",
@@ -161,14 +138,10 @@ Make sure:
 - A+ content has 3-4 sections with different layouts
 - Competitor insights are actionable
 - Include size/material/color specific keywords`,
-        },
-      ],
-      max_tokens: 4000,
-      temperature: 0.7,
-    });
+      },
+    ]);
 
-    const listingContent =
-      listingResponse.choices[0]?.message?.content || "";
+    const listingContent = listingResult.response.text();
 
     // Parse the JSON response
     let parsedListing;
@@ -183,8 +156,7 @@ Make sure:
       console.error("Failed to parse listing JSON:", listingContent);
       return NextResponse.json(
         {
-          error:
-            "Failed to parse AI response. Please try again.",
+          error: "Failed to parse AI response. Please try again.",
         },
         { status: 500 }
       );
@@ -194,9 +166,9 @@ Make sure:
   } catch (error: any) {
     console.error("API Error:", error);
 
-    if (error?.status === 401) {
+    if (error?.message?.includes("API_KEY_INVALID") || error?.status === 403) {
       return NextResponse.json(
-        { error: "Invalid API key. Please check your OpenAI API key." },
+        { error: "Invalid API key. Please check your Google Gemini API key." },
         { status: 401 }
       );
     }

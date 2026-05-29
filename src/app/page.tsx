@@ -35,7 +35,7 @@ export default function Home() {
       return;
     }
     if (!apiKey.trim()) {
-      setError("Please enter your OpenAI API key");
+      setError("Please enter your Google Gemini API key");
       return;
     }
 
@@ -85,17 +85,25 @@ export default function Home() {
         <div className="max-w-2xl mx-auto mb-8">
           <div className="bg-white/10 backdrop-blur-lg rounded-xl p-6 border border-white/20">
             <label className="block text-white font-medium mb-2">
-              OpenAI API Key
+              Google Gemini API Key (FREE)
             </label>
             <input
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder="sk-..."
+              placeholder="AIzaSy..."
               className="w-full px-4 py-3 rounded-lg bg-white/10 border border-white/30 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
             />
             <p className="text-xs text-gray-400 mt-2">
               Your API key is used only for this request and is not stored.
+              <a
+                href="https://aistudio.google.com/app/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-purple-300 hover:text-purple-200 ml-1 underline"
+              >
+                Get free API key here →
+              </a>
             </p>
           </div>
         </div>
